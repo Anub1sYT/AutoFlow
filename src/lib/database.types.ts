@@ -117,11 +117,31 @@ export interface BusinessSettings {
   updated_at: string;
 }
 
-type TableDef<T extends Record<string, unknown>> = {
-  Row: T;
-  Insert: Partial<T>;
-  Update: Partial<T>;
-  Relationships: unknown[];
+type RelationshipDef = {
+  foreignKeyName: string;
+  columns: string[];
+  isOneToOne?: boolean;
+  referencedRelation: string;
+  referencedColumns: string[];
+};
+
+const businessFk: RelationshipDef = {
+  foreignKeyName: 'business_members_business_id_fkey',
+  columns: ['business_id'],
+  referencedRelation: 'businesses',
+  referencedColumns: ['id'],
+};
+
+type TableDef<T extends object> = {
+  Row: T & Record<string, unknown>;
+  Insert: Partial<T> & Record<string, unknown>;
+  Update: Partial<T> & Record<string, unknown>;
+  Relationships: RelationshipDef[];
+};
+
+type RpcDef<TArgs extends Record<string, unknown>, TResult> = {
+  Args: TArgs;
+  Returns: TResult;
 };
 
 export interface Database {
@@ -129,15 +149,33 @@ export interface Database {
     Tables: {
       profiles: TableDef<Profile>;
       businesses: TableDef<Business>;
-      business_members: TableDef<BusinessMember>;
+      business_members: TableDef<BusinessMember> & { Relationships: [typeof businessFk] };
       subscriptions: TableDef<Subscription>;
       services: TableDef<Service>;
       customers: TableDef<Customer>;
       vehicles: TableDef<Vehicle>;
-      appointments: TableDef<Appointment>;
+      appointments: TableDef<Appointment> & {
+        Relationships: [
+          { foreignKeyName: 'appointments_business_id_fkey'; columns: ['business_id']; referencedRelation: 'businesses'; referencedColumns: ['id'] },
+          { foreignKeyName: 'appointments_customer_id_fkey'; columns: ['customer_id']; referencedRelation: 'customers'; referencedColumns: ['id'] },
+          { foreignKeyName: 'appointments_vehicle_id_fkey'; columns: ['vehicle_id']; referencedRelation: 'vehicles'; referencedColumns: ['id'] },
+          { foreignKeyName: 'appointments_service_id_fkey'; columns: ['service_id']; referencedRelation: 'services'; referencedColumns: ['id'] },
+        ];
+      };
       business_settings: TableDef<BusinessSettings>;
+      booking_attempts: TableDef<{
+        id: string;
+        business_id: string;
+        ip_hash: string;
+        attempted_at: string;
+      }>;
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      get_available_slots: RpcDef<
+        { p_business: string; p_service: string; p_date: string },
+        { slot_time: string; available: boolean }[]
+      >;
+    };
   };
 }

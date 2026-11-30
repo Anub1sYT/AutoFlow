@@ -215,7 +215,7 @@ export function DashboardOverviewPage() {
                 />
                 <Tooltip
                   contentStyle={{ borderRadius: 12, border: '1px solid #e7e8eb', fontSize: 13 }}
-                  formatter={(v: number) => [`${v.toLocaleString('ru-RU')} ₽`, 'Выручка']}
+                  formatter={(v: unknown) => [`${Number(v).toLocaleString('ru-RU')} ₽`, 'Выручка'] as [string, string]}
                 />
                 <Area
                   type="monotone"
