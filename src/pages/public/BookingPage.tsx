@@ -11,8 +11,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import type { Business, Service, BusinessSettings, Appointment } from '@/lib/database.types';
-import { Spinner } from '@/components/ui/Primitives';
+import type { Business, Service, BusinessSettings } from '@/lib/database.types';
 
 interface BookingForm {
   fullName: string;
@@ -22,29 +21,20 @@ interface BookingForm {
   plate: string;
 }
 
-const DAY_LABELS = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
-const SLOT_INTERVAL_MIN = 60;
-
-function buildSlots(
-  opening: string,
-  closing: string,
-  busy: Set<number>,
-  minFromNow: Date
-) {
-  const slots: { time: string; hour: number; available: boolean }[] = [];
-  const [oh, om] = opening.split(':').map(Number);
-  const [ch] = closing.split(':').map(Number);
-  const start = oh * 60 + om;
-  const end = ch * 60;
-  for (let m = start; m + SLOT_INTERVAL_MIN <= end; m += SLOT_INTERVAL_MIN) {
-    const h = Math.floor(m / 60);
-    const time = `${String(h).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-    const slotStart = new Date();
-    slotStart.setHours(h, m % 60, 0, 0);
-    slots.push({ time, hour: h, available: !busy.has(h) && slotStart >= minFromNow });
-  }
-  return slots;
+interface SlotRow {
+  slot_time: string;
+  available: boolean;
 }
+
+const DAY_LABELS = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+const ERROR_MESSAGES: Record<string, string> = {
+  SLOT_TAKEN: 'Это время только что заняли. Выберите другое.',
+  TOO_SOON: 'Это время уже прошло или слишком близко. Выберите другое.',
+  OUTSIDE_WORKING_HOURS: 'Это время вне рабочих часов. Выберите другое.',
+  RATE_LIMITED: 'Слишком много запросов. Подождите немного и попробуйте снова.',
+  INVALID_PHONE: 'Проверьте номер телефона.',
+  BUSINESS_NOT_AVAILABLE: 'Компания временно не принимает записи.',
+};
 
 export function BookingPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -53,7 +43,8 @@ export function BookingPage() {
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [busyHours, setBusyHours] = useState<Set<number>>(new Set());
+  const [slots, setSlots] = useState<SlotRow[]>([]);
+  const [slotsLoading, setSlotsLoading] = useState(false);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [serviceId, setServiceId] = useState<string | null>(null);
@@ -100,30 +91,32 @@ export function BookingPage() {
     })();
   }, [slug]);
 
-  // Load taken hours for the selected day so double-booking is impossible
+  // Server-computed availability for the selected day (no client-side slot math)
   useEffect(() => {
-    if (!business) return;
+    if (!business || !selectedService) {
+      setSlots([]);
+      return;
+    }
+    let cancelled = false;
     (async () => {
-      const day = new Date();
-      day.setDate(day.getDate() + dateOffset);
-      const from = new Date(day);
-      from.setHours(0, 0, 0, 0);
-      const to = new Date(day);
-      to.setHours(23, 59, 59, 999);
-      const { data } = await supabase
-        .from('appointments')
-        .select('scheduled_at')
-        .eq('business_id', business.id)
-        .gte('scheduled_at', from.toISOString())
-        .lt('scheduled_at', to.toISOString())
-        .neq('status', 'canceled');
-      const hours = new Set<number>();
-      for (const a of (data ?? []) as Pick<Appointment, 'scheduled_at'>[]) {
-        hours.add(new Date(a.scheduled_at).getHours());
-      }
-      setBusyHours(hours);
+      setSlotsLoading(true);
+      const day = dates[dateOffset];
+      const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+      const { data, error } = await supabase.rpc('get_available_slots', {
+        p_business: business.id,
+        p_service: selectedService.id,
+        p_date: iso,
+      });
+      if (cancelled) return;
+      if (!error) setSlots((data as unknown as SlotRow[]) ?? []);
+      else setSlots([]);
+      setSlotsLoading(false);
     })();
-  }, [business, dateOffset]);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [business?.id, serviceId, dateOffset]);
 
   const selectedService = services.find((s) => s.id === serviceId) ?? null;
 
@@ -135,16 +128,6 @@ export function BookingPage() {
     });
   }, []);
 
-  const slots = useMemo(() => {
-    if (!business || !selectedService) return [];
-    const opening = settings?.opening_time ?? '09:00';
-    const closing = settings?.closing_time ?? '20:00';
-    const lead = settings?.booking_lead_hours ?? 0;
-    const minFromNow = new Date();
-    minFromNow.setHours(minFromNow.getHours() + lead, 0, 0, 0);
-    return buildSlots(opening, closing, busyHours, minFromNow);
-  }, [business, selectedService, settings, busyHours]);
-
   const isWorkingDay = (d: Date) => {
     const days = (settings?.working_days as number[] | undefined) ?? [1, 2, 3, 4, 5, 6];
     return days.includes(d.getDay());
@@ -155,68 +138,40 @@ export function BookingPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const scheduledAt = new Date(dates[dateOffset]);
-      const [h, m] = slot.split(':').map(Number);
-      scheduledAt.setHours(h, m, 0, 0);
-
-      // 1. find or create customer
-      const existing = await supabase
-        .from('customers')
-        .select('id')
-        .eq('business_id', business.id)
-        .eq('phone', form.phone)
-        .maybeSingle();
-
-      let customerId: string;
-      if (existing.data) {
-        customerId = existing.data.id;
-      } else {
-        const { data: cust, error: custErr } = await supabase
-          .from('customers')
-          .insert({
-            business_id: business.id,
-            full_name: form.fullName,
+      const day = dates[dateOffset];
+      const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+      const res = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/public-booking`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
+          },
+          body: JSON.stringify({
+            businessId: business.id,
+            serviceId: selectedService.id,
+            date: iso,
+            time: slot,
+            fullName: form.fullName,
             phone: form.phone,
-          })
-          .select('id')
-          .single();
-        if (custErr) throw custErr;
-        customerId = cust.id;
+            make: form.make,
+            model: form.model,
+            plate: form.plate,
+          }),
+        }
+      );
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.appointmentId) {
+        const code = payload?.error ?? 'INTERNAL';
+        if (code === 'SLOT_TAKEN' || code === 'TOO_SOON') {
+          setStep(2);
+          setSlot(null);
+        }
+        setError(ERROR_MESSAGES[code] ?? 'Не удалось создать запись. Попробуйте ещё раз или позвоните компании.');
+        return;
       }
-
-      // 2. vehicle (optional fields)
-      let vehicleId: string | null = null;
-      if (form.make.trim()) {
-        const { data: veh, error: vehErr } = await supabase
-          .from('vehicles')
-          .insert({
-            business_id: business.id,
-            customer_id: customerId,
-            make: form.make.trim(),
-            model: form.model.trim(),
-            plate: form.plate.trim(),
-          })
-          .select('id')
-          .single();
-        if (vehErr) throw vehErr;
-        vehicleId = veh.id;
-      }
-
-      // 3. appointment
-      const { data: appt, error: apptErr } = await supabase
-        .from('appointments')
-        .insert({
-          business_id: business.id,
-          customer_id: customerId,
-          vehicle_id: vehicleId,
-          service_id: selectedService.id,
-          scheduled_at: scheduledAt.toISOString(),
-          status: 'pending',
-        })
-        .select('id')
-        .single();
-      if (apptErr) throw apptErr;
-      setDoneId(appt.id);
+      setDoneId(payload.appointmentId as string);
     } catch {
       setError('Не удалось создать запись. Попробуйте ещё раз или позвоните компании.');
     } finally {
@@ -413,23 +368,26 @@ export function BookingPage() {
                 })}
               </div>
               <div className="mt-5 grid grid-cols-3 gap-2 sm:grid-cols-4">
-                {slots.map((s) => (
+                {slotsLoading && (
+                  <p className="col-span-full text-sm text-graphite-400">Загрузка слотов...</p>
+                )}
+                {!slotsLoading && slots.map((s) => (
                   <button
-                    key={s.time}
+                    key={s.slot_time}
                     disabled={!s.available}
-                    onClick={() => setSlot(s.time)}
+                    onClick={() => setSlot(s.slot_time)}
                     className={`rounded-lg border px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
-                      slot === s.time
+                      slot === s.slot_time
                         ? 'border-graphite-900 bg-graphite-900 text-white'
                         : s.available
                           ? 'border-graphite-200 bg-white text-graphite-700 hover:border-graphite-400'
                           : 'cursor-not-allowed border-graphite-100 bg-graphite-50 text-graphite-300 line-through'
                     }`}
                   >
-                    {s.time}
+                    {s.slot_time}
                   </button>
                 ))}
-                {slots.length === 0 && (
+                {!slotsLoading && slots.length === 0 && (
                   <p className="col-span-full text-sm text-graphite-400">
                     На этот день слотов нет — выберите другую дату.
                   </p>
