@@ -125,12 +125,19 @@ type RelationshipDef = {
   referencedColumns: string[];
 };
 
-const businessFk = {
+type BusinessMemberFk = {
+  foreignKeyName: 'business_members_business_id_fkey';
+  columns: ['business_id'];
+  referencedRelation: 'businesses';
+  referencedColumns: ['id'];
+};
+
+const businessFk: BusinessMemberFk = {
   foreignKeyName: 'business_members_business_id_fkey',
   columns: ['business_id'],
   referencedRelation: 'businesses',
   referencedColumns: ['id'],
-} as const satisfies RelationshipDef;
+};
 
 type TableDef<T extends object> = {
   Row: T & Record<string, unknown>;
