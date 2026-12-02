@@ -132,18 +132,18 @@ type BusinessMemberFk = {
   referencedColumns: ['id'];
 };
 
-const businessFk: BusinessMemberFk = {
-  foreignKeyName: 'business_members_business_id_fkey',
-  columns: ['business_id'],
-  referencedRelation: 'businesses',
-  referencedColumns: ['id'],
-};
+type AppointmentsFks = [
+  { foreignKeyName: 'appointments_business_id_fkey'; columns: ['business_id']; referencedRelation: 'businesses'; referencedColumns: ['id'] },
+  { foreignKeyName: 'appointments_customer_id_fkey'; columns: ['customer_id']; referencedRelation: 'customers'; referencedColumns: ['id'] },
+  { foreignKeyName: 'appointments_vehicle_id_fkey'; columns: ['vehicle_id']; referencedRelation: 'vehicles'; referencedColumns: ['id'] },
+  { foreignKeyName: 'appointments_service_id_fkey'; columns: ['service_id']; referencedRelation: 'services'; referencedColumns: ['id'] },
+];
 
-type TableDef<T extends object> = {
+type TableDef<T extends object, R extends RelationshipDef[] = RelationshipDef[]> = {
   Row: T & Record<string, unknown>;
   Insert: Partial<T> & Record<string, unknown>;
   Update: Partial<T> & Record<string, unknown>;
-  Relationships: RelationshipDef[];
+  Relationships: R;
 };
 
 type RpcDef<TArgs extends Record<string, unknown>, TResult> = {
@@ -156,19 +156,12 @@ export interface Database {
     Tables: {
       profiles: TableDef<Profile>;
       businesses: TableDef<Business>;
-      business_members: TableDef<BusinessMember> & { Relationships: [typeof businessFk] };
+      business_members: TableDef<BusinessMember, [BusinessMemberFk]>;
       subscriptions: TableDef<Subscription>;
       services: TableDef<Service>;
       customers: TableDef<Customer>;
       vehicles: TableDef<Vehicle>;
-      appointments: TableDef<Appointment> & {
-        Relationships: [
-          { foreignKeyName: 'appointments_business_id_fkey'; columns: ['business_id']; referencedRelation: 'businesses'; referencedColumns: ['id'] },
-          { foreignKeyName: 'appointments_customer_id_fkey'; columns: ['customer_id']; referencedRelation: 'customers'; referencedColumns: ['id'] },
-          { foreignKeyName: 'appointments_vehicle_id_fkey'; columns: ['vehicle_id']; referencedRelation: 'vehicles'; referencedColumns: ['id'] },
-          { foreignKeyName: 'appointments_service_id_fkey'; columns: ['service_id']; referencedRelation: 'services'; referencedColumns: ['id'] },
-        ];
-      };
+      appointments: TableDef<Appointment, AppointmentsFks>;
       business_settings: TableDef<BusinessSettings>;
       booking_attempts: TableDef<{
         id: string;
