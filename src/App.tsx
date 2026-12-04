@@ -27,6 +27,9 @@ const DashboardLayout = lazy(() =>
 const DashboardOverviewPage = lazy(() =>
   import('@/pages/dashboard/OverviewPage').then((m) => ({ default: m.DashboardOverviewPage }))
 );
+const CustomersPage = lazy(() =>
+  import('@/pages/dashboard/CustomersPage').then((m) => ({ default: m.CustomersPage }))
+);
 const AppointmentsPage = lazy(() =>
   import('@/pages/dashboard/AppointmentsPage').then((m) => ({ default: m.AppointmentsPage }))
 );
@@ -123,6 +126,16 @@ export default function App() {
                 <RequireAuth role="business_owner">
                   <DashboardLayout>
                     <AppointmentsPage />
+                  </DashboardLayout>
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/dashboard/customers"
+              element={
+                <RequireAuth role="business_owner">
+                  <DashboardLayout>
+                    <CustomersPage />
                   </DashboardLayout>
                 </RequireAuth>
               }
