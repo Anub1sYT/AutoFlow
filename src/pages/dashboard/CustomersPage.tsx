@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Users, Search, Pencil, X, Car, Phone, Mail, StickyNotes, CalendarCheck, CircleDollarSign } from 'lucide-react';
+import { Users, Search, Pencil, X, Car, Phone, Mail, StickyNote, CalendarCheck, CircleDollarSign } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { PageHeader, EmptyState, Spinner, Badge, type BadgeTone } from '@/components/ui/Primitives';
 import { useActiveBusiness } from '@/pages/dashboard/DashboardShell';
@@ -311,7 +311,7 @@ export function CustomersPage() {
                   </div>
                   {selected.notes && (
                     <div className="card mt-3 flex items-start gap-3 p-4">
-                      <StickyNotes className="mt-0.5 h-4 w-4 flex-none text-brand-600" />
+                      <StickyNote className="mt-0.5 h-4 w-4 flex-none text-brand-600" />
                       <div>
                         <div className="text-[10px] uppercase tracking-wide text-ink-400">Заметка</div>
                         <div className="mt-0.5 whitespace-pre-line text-sm text-ink-800">{selected.notes}</div>
